@@ -1,0 +1,10 @@
+{
+  "name": "KayBiT_Biometric2",
+  "description": "Offline biometric facial expression analysis, motion tracking, liveness authentication, and FACS research engine for CS students",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
