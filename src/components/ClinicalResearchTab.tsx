@@ -506,6 +506,24 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
     downloadFile(`KayBiT_Biometric_Session_${timestampStr}.csv`, csvContent, 'text/csv');
   };
 
+  const handleDownloadCurrentSessionMetricsCSV = () => {
+    const framesToExport: RecordedFrameData[] =
+      recordedSession.length > 0
+        ? recordedSession
+        : [
+            {
+              frameId: 1,
+              timestamp: metrics.timestamp || Date.now(),
+              timestampIso: new Date(metrics.timestamp || Date.now()).toISOString(),
+              metrics,
+              rawLandmarks: rawLandmarks || [],
+            },
+          ];
+    const csvContent = exportSessionToCSV(framesToExport, exportOptions);
+    const timestampStr = new Date().toISOString().replace(/[:.]/g, '-');
+    downloadFile(`KayBiT_Current_Session_Metrics_${timestampStr}.csv`, csvContent, 'text/csv');
+  };
+
   const handleExportSnapshotCSV = () => {
     const csvContent = exportSnapshotToCSV(metrics, rawLandmarks, exportOptions);
     const timestampStr = new Date().toISOString().replace(/[:.]/g, '-');
@@ -647,14 +665,24 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
               <span>Save to DB ({recordedSession.length})</span>
             </button>
 
+            {/* Download Current Session Metrics CSV (Excel / R) */}
+            <button
+              onClick={handleDownloadCurrentSessionMetricsCSV}
+              className="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition-all shadow-md cursor-pointer"
+              title="Download current session's metrics in CSV format for offline analysis in Excel or R"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Current Session CSV</span>
+            </button>
+
             {/* Export Current Snapshot CSV */}
             <button
               onClick={handleExportSnapshotCSV}
-              className="bg-cyan-600 hover:bg-cyan-500 text-white font-medium px-3.5 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition-all shadow-md"
-              title="Convert current metrics and raw landmarks into a timestamped CSV file"
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium px-3 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition-all"
+              title="Convert current snapshot metrics into a timestamped CSV file"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download CSV</span>
+              <span>Snapshot CSV</span>
             </button>
 
             {/* Export Recorded Session CSV */}

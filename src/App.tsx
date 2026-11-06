@@ -21,6 +21,9 @@ import { ClinicalResearchTab } from './components/ClinicalResearchTab';
 import { StackArchitectureTab } from './components/StackArchitectureTab';
 import { MultiCamAndSecurityGuide } from './components/MultiCamAndSecurityGuide';
 import { StudentWorksheetsTab } from './components/StudentWorksheetsTab';
+import { ThemeSettingsModal } from './components/ThemeSettingsModal';
+import { MultiPlatformBrandStrip } from './components/BrandLogo';
+import { applyUiTheme, getSavedUiTheme, UiThemeId } from './types/theme';
 import { 
   Camera, 
   ShieldCheck, 
@@ -43,6 +46,17 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTabMode>('vision');
   const [inputMode, setInputMode] = useState<InputSourceMode>('synthetic');
   const [syntheticExpression, setSyntheticExpression] = useState<'neutral' | 'smile' | 'frown' | 'surprise' | 'blink' | 'head_turn'>('neutral');
+  const [uiTheme, setUiTheme] = useState<UiThemeId>(() => getSavedUiTheme());
+  const [isThemeModalOpen, setIsThemeModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    applyUiTheme(uiTheme);
+  }, [uiTheme]);
+
+  const handleSelectTheme = useCallback((themeId: UiThemeId) => {
+    setUiTheme(themeId);
+    applyUiTheme(themeId);
+  }, []);
 
   // Hardware constraints & overlay settings
   const [settings, setSettings] = useState<HardwareSettings>({
@@ -145,6 +159,15 @@ export default function App() {
         metrics={metrics}
         syntheticExpression={syntheticExpression}
         setSyntheticExpression={setSyntheticExpression}
+        onOpenThemeSettings={() => setIsThemeModalOpen(true)}
+      />
+
+      {/* Centered Theme Settings Modal */}
+      <ThemeSettingsModal
+        isOpen={isThemeModalOpen}
+        currentTheme={uiTheme}
+        onSelectTheme={handleSelectTheme}
+        onClose={() => setIsThemeModalOpen(false)}
       />
 
       {/* Main Content Workspace */}
@@ -332,6 +355,9 @@ export default function App() {
 
         {/* Tab 7: CS Student Worksheets */}
         {activeTab === 'student_lab' && <StudentWorksheetsTab />}
+
+        {/* Multi-Platform Brand & Application Icon Specification */}
+        <MultiPlatformBrandStrip />
 
       </main>
 

@@ -14,8 +14,10 @@ import {
   BookOpen, 
   Lock, 
   Zap, 
-  Sliders
+  Sliders,
+  Palette
 } from 'lucide-react';
+import { WebHeaderLogo } from './BrandLogo';
 
 interface NavbarProps {
   activeTab: AppTabMode;
@@ -25,6 +27,7 @@ interface NavbarProps {
   metrics: BiometricMetrics;
   syntheticExpression: 'neutral' | 'smile' | 'frown' | 'surprise' | 'blink' | 'head_turn';
   setSyntheticExpression: (expr: 'neutral' | 'smile' | 'frown' | 'surprise' | 'blink' | 'head_turn') => void;
+  onOpenThemeSettings: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -35,6 +38,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   metrics,
   syntheticExpression,
   setSyntheticExpression,
+  onOpenThemeSettings,
 }) => {
   return (
     <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-40 shadow-xl">
@@ -42,11 +46,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between py-3 gap-3">
           
           {/* Brand Title & Edge AI Badge */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 ring-1 ring-cyan-400/30">
-                <Activity className="w-6 h-6 text-white animate-pulse" />
-              </div>
+              <WebHeaderLogo />
               <div>
                 <div className="flex items-center space-x-2">
                   <h1 className="text-xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent">
@@ -121,7 +123,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     key={expr}
                     onClick={() => setSyntheticExpression(expr)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] capitalize transition-colors ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] capitalize transition-colors whitespace-nowrap shrink-0 ${
                       syntheticExpression === expr
                         ? 'bg-cyan-500 text-slate-950 font-bold'
                         : 'text-slate-400 hover:text-slate-200'
@@ -132,6 +134,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ))}
               </div>
             )}
+
+            {/* Theme Settings Button */}
+            <button
+              type="button"
+              onClick={onOpenThemeSettings}
+              className="flex items-center space-x-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              title="Customize UI Theme & Typography"
+            >
+              <Palette className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Theme Settings</span>
+            </button>
           </div>
 
         </div>
