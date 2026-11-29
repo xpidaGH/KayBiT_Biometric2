@@ -24,6 +24,8 @@ import { StudentWorksheetsTab } from './components/StudentWorksheetsTab';
 import { ThemeSettingsModal } from './components/ThemeSettingsModal';
 import { MultiPlatformBrandStrip } from './components/BrandLogo';
 import { applyUiTheme, getSavedUiTheme, UiThemeId } from './types/theme';
+import { DEFAULT_HARDWARE_SETTINGS, INITIAL_BIOMETRIC_METRICS } from './data/biometricConfig';
+import { SQUIRCLE_SVG_DATA_URI } from './data/svgAssets';
 import { 
   Camera, 
   ShieldCheck, 
@@ -53,74 +55,23 @@ export default function App() {
     applyUiTheme(uiTheme);
   }, [uiTheme]);
 
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      '--kbt-squircle-mask',
+      `url("${SQUIRCLE_SVG_DATA_URI}")`
+    );
+  }, []);
+
   const handleSelectTheme = useCallback((themeId: UiThemeId) => {
     setUiTheme(themeId);
     applyUiTheme(themeId);
   }, []);
 
   // Hardware constraints & overlay settings
-  const [settings, setSettings] = useState<HardwareSettings>({
-    frameSkipping: 1,
-    modelPrecision: 'INT8',
-    delegate: 'GPU',
-    cameraResolution: '480p',
-    showMeshWireframe: true,
-    showIrisGaze: true,
-    showPoseSkeleton: true,
-    showFacsHeatmap: true,
-    show3DHeadAxis: true,
-    thresholds: {
-      enabled: true,
-      soundAlarm: true,
-      visualBanner: true,
-      earMin: 0.20,
-      earMax: 0.38,
-      marMax: 0.40,
-      frustrationMax: 0.65,
-      yawMaxDeg: 25,
-    }
-  });
+  const [settings, setSettings] = useState<HardwareSettings>(DEFAULT_HARDWARE_SETTINGS);
 
   // Live Metrics State
-  const [metrics, setMetrics] = useState<BiometricMetrics>({
-    timestamp: Date.now(),
-    fps: 30,
-    latencyMs: 12,
-    earLeft: 0.28,
-    earRight: 0.28,
-    earAverage: 0.28,
-    mar: 0.15,
-    browDistanceRatio: 0.14,
-    isBlinking: false,
-    blinkCount: 0,
-    blinkFrequencyBpm: 12,
-    actionUnits: {
-      AU01_InnerBrowRaiser: 0.1,
-      AU02_OuterBrowRaiser: 0.1,
-      AU04_BrowLowerer: 0.05,
-      AU06_CheekRaiser: 0.1,
-      AU09_NoseWrinkler: 0.05,
-      AU12_LipCornerPuller: 0.1,
-      AU15_LipCornerDepressor: 0.05,
-      AU25_LipsPart: 0.1,
-      AU26_JawDrop: 0.05,
-      AU45_Blink: 0.05,
-    },
-    dominantEmotion: 'Neutral',
-    valence: 0.05,
-    arousal: 0.2,
-    engagement: 0.85,
-    frustration: 0.05,
-    confusion: 0.05,
-    headPose: { yaw: 0, pitch: 0, roll: 0 },
-    headJitter: 0.02,
-    movementEnergy: 0.1,
-    postureScore: 98,
-    livenessScore: 88,
-    isLiveHuman: true,
-    faceLandmarksCount: 468,
-    poseLandmarksCount: 33,
-  });
+  const [metrics, setMetrics] = useState<BiometricMetrics>(INITIAL_BIOMETRIC_METRICS);
 
   const [rawLandmarks, setRawLandmarks] = useState<Point3D[]>([]);
   const [dismissedBreaches, setDismissedBreaches] = useState<boolean>(false);

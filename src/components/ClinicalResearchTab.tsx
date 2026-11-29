@@ -21,6 +21,15 @@ import {
   StoredResearchSession
 } from '../utils/sessionDb';
 import { BiometricJournalSection } from './BiometricJournalSection';
+import { StoredSessionTrendsChart } from './StoredSessionTrendsChart';
+import {
+  BiometricTrendMetricKey,
+  CSV_EXPORT_OPTION_CARDS,
+  CsvOptionCardConfig,
+  FACS_ACTION_UNIT_DEFINITIONS,
+  KEY_LANDMARK_ANATOMY_MAP,
+  RESEARCH_IMPORT_SNIPPETS,
+} from '../data/biometricConfig';
 import { 
   ResponsiveContainer, 
   LineChart, 
@@ -29,7 +38,7 @@ import {
   YAxis, 
   CartesianGrid, 
   Tooltip, 
-  Legend 
+  Legend
 } from 'recharts';
 import { 
   Activity, 
@@ -44,9 +53,7 @@ import {
   Trash2,
   TrendingUp,
   Clock,
-  Sparkles,
   CheckSquare,
-  Sliders,
   ChevronDown,
   ChevronUp,
   Filter,
@@ -60,13 +67,9 @@ import {
   Save,
   HardDrive,
   Search,
-  FolderOpen,
-  Layers,
   FileText,
   Check,
   X,
-  RefreshCw,
-  Plus,
   AlertCircle,
   CheckCircle2,
   Edit,
@@ -74,12 +77,30 @@ import {
   Tag,
   FlaskConical,
   GitCompare,
-  ArrowRightLeft,
-  Columns,
-  Scale,
-  BarChart2,
   BookOpen
 } from 'lucide-react';
+
+function renderCsvOptionIcon(iconName: CsvOptionCardConfig['iconName'], colorClass: string) {
+  const cls = `w-3.5 h-3.5 ${colorClass}`;
+  switch (iconName) {
+    case 'clock':
+      return <Clock className={cls} />;
+    case 'eye':
+      return <Eye className={cls} />;
+    case 'smile':
+      return <Smile className={cls} />;
+    case 'move':
+      return <Move className={cls} />;
+    case 'brain':
+      return <Brain className={cls} />;
+    case 'shield':
+      return <ShieldCheck className={cls} />;
+    case 'activity':
+      return <Activity className={cls} />;
+    case 'binary':
+      return <Binary className={cls} />;
+  }
+}
 
 interface ClinicalResearchTabProps {
   metrics: BiometricMetrics;
@@ -111,6 +132,8 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
   const [dbNotification, setDbNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [journalSessionId, setJournalSessionId] = useState<string>('');
+  const [selectedTrendSessionId, setSelectedTrendSessionId] = useState<string>('');
+  const [trendChartMode, setTrendChartMode] = useState<'single' | 'compare'>('single');
 
   const handleOpenJournalForSession = (sessionId: string) => {
     setJournalSessionId(sessionId);
@@ -136,17 +159,14 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
   const [editNotes, setEditNotes] = useState<string>('');
   const [isUpdatingMetadata, setIsUpdatingMetadata] = useState<boolean>(false);
 
-  // Side-by-Side Comparison Modal State
-  const [showCompareModal, setShowCompareModal] = useState<boolean>(false);
+  // Inline LineChart Comparison Overlay State
   const [compareSessionAId, setCompareSessionAId] = useState<string>('');
   const [compareSessionBId, setCompareSessionBId] = useState<string>('');
-  const [compareMetricKey, setCompareMetricKey] = useState<
-    'valence' | 'engagement' | 'earAverage' | 'mar' | 'frustration' | 'confusion' | 'au04' | 'au12' | 'pitch' | 'yaw'
-  >('valence');
-  const [compareXAxisMode, setCompareXAxisMode] = useState<'frame' | 'time'>('frame');
+  const [compareMetricKey, setCompareMetricKey] = useState<BiometricTrendMetricKey>('valence_arousal');
+  const [compareXAxisMode, setCompareXAxisMode] = useState<'time' | 'frame'>('time');
 
-  // Open compare modal with optional default selection
-  const handleOpenCompareModal = (initialAId?: string, initialBId?: string) => {
+  // Switch the existing IndexedDB LineChart into Compare Overlay mode and scroll to it
+  const handleOpenCompareOverlay = (initialAId?: string, initialBId?: string) => {
     let aId = initialAId;
     let bId = initialBId;
 
@@ -168,107 +188,12 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
 
     if (aId) setCompareSessionAId(aId);
     if (bId) setCompareSessionBId(bId);
-    setShowCompareModal(true);
-  };
+    setTrendChartMode('compare');
 
-  // Swap Session A and Session B
-  const handleSwapCompareSessions = () => {
-    setCompareSessionAId(prevA => {
-      setCompareSessionBId(prevA);
-      return compareSessionBId;
-    });
-  };
-
-  // Get active session objects for comparison
-  const sessionA = savedSessions.find(s => s.id === compareSessionAId) || savedSessions[0] || null;
-  const sessionB = savedSessions.find(s => s.id === compareSessionBId) || savedSessions[1] || savedSessions[0] || null;
-
-  // Build overlaid comparison dataset for Recharts
-  const comparisonGraphData = React.useMemo(() => {
-    if (!sessionA && !sessionB) return [];
-    const framesA = sessionA?.frames || [];
-    const framesB = sessionB?.frames || [];
-    const maxLen = Math.max(framesA.length, framesB.length);
-
-    const getMetricVal = (frame: RecordedFrameData | undefined, metricKey: string): number | null => {
-      if (!frame || !frame.metrics) return null;
-      const m = frame.metrics;
-      switch (metricKey) {
-        case 'valence':
-          return Number((m.valence ?? 0).toFixed(3));
-        case 'engagement':
-          return Number(((m.engagement ?? 0) * 100).toFixed(1));
-        case 'earAverage':
-          return Number((m.earAverage ?? 0).toFixed(3));
-        case 'mar':
-          return Number((m.mar ?? 0).toFixed(3));
-        case 'frustration':
-          return Number(((m.frustration ?? 0) * 100).toFixed(1));
-        case 'confusion':
-          return Number(((m.confusion ?? 0) * 100).toFixed(1));
-        case 'au04':
-          return Number((m.actionUnits?.AU04_BrowLowerer ?? 0).toFixed(3));
-        case 'au12':
-          return Number((m.actionUnits?.AU12_LipCornerPuller ?? 0).toFixed(3));
-        case 'pitch':
-          return Number((m.headPose?.pitch ?? 0).toFixed(1));
-        case 'yaw':
-          return Number((m.headPose?.yaw ?? 0).toFixed(1));
-        default:
-          return Number((m.valence ?? 0).toFixed(3));
-      }
-    };
-
-    const points = [];
-    for (let i = 0; i < maxLen; i++) {
-      const fA = framesA[i];
-      const fB = framesB[i];
-      points.push({
-        frameIdx: i + 1,
-        timeLabel: compareXAxisMode === 'time' ? `${(i * 0.1).toFixed(1)}s` : `#${i + 1}`,
-        valA: getMetricVal(fA, compareMetricKey),
-        valB: getMetricVal(fB, compareMetricKey),
-      });
+    const chartEl = document.getElementById('stored-session-trends-chart');
+    if (chartEl) {
+      chartEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-    return points;
-  }, [sessionA, sessionB, compareMetricKey, compareXAxisMode]);
-
-  // Handle Export Comparison Report as CSV
-  const handleExportComparisonCSV = () => {
-    if (!sessionA || !sessionB) return;
-    const lines = [];
-    lines.push('EXPERIMENTAL TRIAL BEHAVIORAL COMPARISON REPORT');
-    lines.push(`Generated,${new Date().toISOString()}`);
-    lines.push(`Session A ID,${sessionA.id},Experiment Name,"${(sessionA.experimentName || sessionA.title).replace(/"/g, '""')}",Subject ID,"${(sessionA.subjectId || 'N/A').replace(/"/g, '""')}",Researcher,"${(sessionA.researcherName || 'N/A').replace(/"/g, '""')}",Dominant Emotion,${sessionA.summaryStats.dominantEmotion}`);
-    lines.push(`Session B ID,${sessionB.id},Experiment Name,"${(sessionB.experimentName || sessionB.title).replace(/"/g, '""')}",Subject ID,"${(sessionB.subjectId || 'N/A').replace(/"/g, '""')}",Researcher,"${(sessionB.researcherName || 'N/A').replace(/"/g, '""')}",Dominant Emotion,${sessionB.summaryStats.dominantEmotion}`);
-    lines.push('');
-    lines.push('SUMMARY STATISTICAL DELTAS');
-    lines.push('Metric,Session A,Session B,Delta (B - A)');
-    lines.push(`Avg Valence,${sessionA.summaryStats.avgValence},${sessionB.summaryStats.avgValence},${(sessionB.summaryStats.avgValence - sessionA.summaryStats.avgValence).toFixed(3)}`);
-    lines.push(`Avg Engagement (%),${(sessionA.summaryStats.avgEngagement * 100).toFixed(1)},${(sessionB.summaryStats.avgEngagement * 100).toFixed(1)},${((sessionB.summaryStats.avgEngagement - sessionA.summaryStats.avgEngagement) * 100).toFixed(1)}`);
-    lines.push(`Avg EAR,${sessionA.summaryStats.avgEar},${sessionB.summaryStats.avgEar},${(sessionB.summaryStats.avgEar - sessionA.summaryStats.avgEar).toFixed(3)}`);
-    lines.push(`Avg MAR,${sessionA.summaryStats.avgMar},${sessionB.summaryStats.avgMar},${(sessionB.summaryStats.avgMar - sessionA.summaryStats.avgMar).toFixed(3)}`);
-    lines.push('');
-    lines.push('TIME-SERIES OVERLAY FRAME DATA');
-    lines.push('Frame_Index,Time_Seconds,Valence_SessionA,Valence_SessionB,Engagement_Pct_SessionA,Engagement_Pct_SessionB,EAR_SessionA,EAR_SessionB,MAR_SessionA,MAR_SessionB');
-
-    const maxLen = Math.max(sessionA.frames.length, sessionB.frames.length);
-    for (let i = 0; i < maxLen; i++) {
-      const fA = sessionA.frames[i];
-      const fB = sessionB.frames[i];
-      const valA = fA ? fA.metrics.valence?.toFixed(3) ?? '' : '';
-      const valB = fB ? fB.metrics.valence?.toFixed(3) ?? '' : '';
-      const engA = fA ? ((fA.metrics.engagement ?? 0) * 100).toFixed(1) : '';
-      const engB = fB ? ((fB.metrics.engagement ?? 0) * 100).toFixed(1) : '';
-      const earA = fA ? fA.metrics.earAverage?.toFixed(3) ?? '' : '';
-      const earB = fB ? fB.metrics.earAverage?.toFixed(3) ?? '' : '';
-      const marA = fA ? fA.metrics.mar?.toFixed(3) ?? '' : '';
-      const marB = fB ? fB.metrics.mar?.toFixed(3) ?? '' : '';
-      lines.push(`${i + 1},${(i * 0.1).toFixed(1)},${valA},${valB},${engA},${engB},${earA},${earB},${marA},${marB}`);
-    }
-
-    const csvStr = lines.join('\n');
-    downloadFile(csvStr, `Trial_Comparison_${sessionA.id.slice(-5)}_vs_${sessionB.id.slice(-5)}.csv`, 'text/csv');
   };
 
   // Load saved IndexedDB sessions on mount
@@ -532,7 +457,13 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
           ];
     const csvContent = exportSessionToCSV(framesToExport, exportOptions);
     const timestampStr = new Date().toISOString().replace(/[:.]/g, '-');
-    downloadFile(`KayBiT_Current_Session_Metrics_${timestampStr}.csv`, csvContent, 'text/csv');
+    const filename = `KayBiT_Current_Session_Metrics_${timestampStr}.csv`;
+    downloadFile(filename, csvContent, 'text/csv;charset=utf-8;');
+    setDbNotification({
+      type: 'success',
+      message: `Exported ${framesToExport.length} frame${framesToExport.length === 1 ? '' : 's'} to ${filename} for R, Python, SPSS, or Excel.`,
+    });
+    setTimeout(() => setDbNotification(null), 4000);
   };
 
   const handleExportSnapshotCSV = () => {
@@ -583,19 +514,6 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
   };
 
   const aus = metrics.actionUnits;
-
-  const faCsList = [
-    { code: 'AU01', name: 'Inner Brow Raiser', val: aus.AU01_InnerBrowRaiser, desc: 'Frontalis (medialis)' },
-    { code: 'AU02', name: 'Outer Brow Raiser', val: aus.AU02_OuterBrowRaiser, desc: 'Frontalis (lateralis)' },
-    { code: 'AU04', name: 'Brow Lowerer', val: aus.AU04_BrowLowerer, desc: 'Corrugator supercilii' },
-    { code: 'AU06', name: 'Cheek Raiser', val: aus.AU06_CheekRaiser, desc: 'Orbicularis oculi' },
-    { code: 'AU09', name: 'Nose Wrinkler', val: aus.AU09_NoseWrinkler, desc: 'Levator labii superioris' },
-    { code: 'AU12', name: 'Lip Corner Puller (Smile)', val: aus.AU12_LipCornerPuller, desc: 'Zygomaticus major' },
-    { code: 'AU15', name: 'Lip Corner Depressor (Frown)', val: aus.AU15_LipCornerDepressor, desc: 'Depressor anguli oris' },
-    { code: 'AU25', name: 'Lips Part', val: aus.AU25_LipsPart, desc: 'Depressor labii inferioris' },
-    { code: 'AU26', name: 'Jaw Drop (Surprise)', val: aus.AU26_JawDrop, desc: 'Masseter relaxation' },
-    { code: 'AU45', name: 'Blink Rate', val: aus.AU45_Blink, desc: 'Orbicularis oculi' },
-  ];
 
   const durationSec = recordedSession.length / (metrics.fps || 30);
 
@@ -676,14 +594,16 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
               <span>Save to DB ({recordedSession.length})</span>
             </button>
 
-            {/* Download Current Session Metrics CSV (Excel / R) */}
+            {/* Export Current Session Metrics CSV (R / Python / SPSS / Excel) */}
             <button
               onClick={handleDownloadCurrentSessionMetricsCSV}
               className="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition-all shadow-md cursor-pointer"
-              title="Download current session's metrics in CSV format for offline analysis in Excel or R"
+              title="Export current session's biometric metrics to CSV for external research tools (R, Python/Pandas, SPSS, Excel)"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download Current Session CSV</span>
+              <span>
+                Export Current Session CSV ({recordedSession.length > 0 ? `${recordedSession.length}f` : 'Live'})
+              </span>
             </button>
 
             {/* Export Current Snapshot CSV */}
@@ -784,189 +704,33 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
 
         {showConfigPanel && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {/* Basic Info */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeBasicInfo 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeBasicInfo}
-                onChange={() => toggleOption('includeBasicInfo')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <Clock className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Basic Frame Info</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  Frame ID, ISO timestamp, epoch MS, FPS, Latency
-                </p>
-              </div>
-            </label>
-
-            {/* Ocular Ratios (EAR & MAR) */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeOcular 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeOcular}
-                onChange={() => toggleOption('includeOcular')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <Eye className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Ocular Ratios (EAR & MAR)</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  EAR Left/Right/Avg, MAR, Brow Ratio, Blinks, BPM
-                </p>
-              </div>
-            </label>
-
-            {/* Action Units (FACS) */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeActionUnits 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeActionUnits}
-                onChange={() => toggleOption('includeActionUnits')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <Smile className="w-3.5 h-3.5 text-purple-400" />
-                  <span>FACS Action Units</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  AU01, AU02, AU04, AU06, AU09, AU12, AU15, AU25, AU26, AU45
-                </p>
-              </div>
-            </label>
-
-            {/* Head Pose & Posture */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeHeadPose 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeHeadPose}
-                onChange={() => toggleOption('includeHeadPose')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <Move className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Head Pose & Kinematics</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  Yaw, Pitch, Roll, Head Jitter, Movement Energy
-                </p>
-              </div>
-            </label>
-
-            {/* Affective Emotions */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeEmotions 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeEmotions}
-                onChange={() => toggleOption('includeEmotions')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <Brain className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Affective Emotion Dynamics</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  Dominant Emotion, Valence, Arousal, Engagement, Frustration
-                </p>
-              </div>
-            </label>
-
-            {/* Liveness Score */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeLiveness 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeLiveness}
-                onChange={() => toggleOption('includeLiveness')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
-                  <span>Liveness & Anti-Spoofing</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  Liveness Score, Real Human Authenticity Flag
-                </p>
-              </div>
-            </label>
-
-            {/* Key Vector Landmarks */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeKeyLandmarks 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeKeyLandmarks}
-                onChange={() => toggleOption('includeKeyLandmarks')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <Activity className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Key Anatomical 3D Points</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  Nose Tip X/Y/Z, Chin X/Y/Z, Left/Right Eye X/Y/Z
-                </p>
-              </div>
-            </label>
-
-            {/* Full 468 Landmark JSON */}
-            <label className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
-              exportOptions.includeRawLandmarksJson 
-                ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200' 
-                : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
-            }`}>
-              <input
-                type="checkbox"
-                checked={exportOptions.includeRawLandmarksJson}
-                onChange={() => toggleOption('includeRawLandmarksJson')}
-                className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
-              />
-              <div className="space-y-0.5">
-                <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
-                  <Binary className="w-3.5 h-3.5 text-rose-400" />
-                  <span>Raw 468 Landmark JSON</span>
-                </span>
-                <p className="text-[10px] text-slate-400">
-                  Count & escaped JSON array of all 468 3D MediaPipe coordinates
-                </p>
-              </div>
-            </label>
+            {CSV_EXPORT_OPTION_CARDS.map(card => {
+              const isChecked = exportOptions[card.key];
+              return (
+                <label
+                  key={card.key}
+                  className={`flex items-start space-x-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                    isChecked
+                      ? 'bg-cyan-950/30 border-cyan-800/80 text-cyan-200'
+                      : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => toggleOption(card.key)}
+                    className="mt-0.5 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4"
+                  />
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-xs text-white flex items-center space-x-1.5">
+                      {renderCsvOptionIcon(card.iconName, card.iconColorClass)}
+                      <span>{card.title}</span>
+                    </span>
+                    <p className="text-[10px] text-slate-400">{card.description}</p>
+                  </div>
+                </label>
+              );
+            })}
           </div>
         )}
       </div>
@@ -1119,12 +883,12 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
               </button>
             )}
 
-            {/* Side-by-Side Comparison Modal Trigger Buttons */}
+            {/* Overlay Comparison Trigger Buttons on LineChart */}
             {selectedSessionIds.length === 2 && (
               <button
-                onClick={() => handleOpenCompareModal()}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow flex items-center space-x-1.5 animate-pulse"
-                title="Compare 2 selected trials side-by-side with overlaid Recharts metrics"
+                onClick={() => handleOpenCompareOverlay()}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow flex items-center space-x-1.5 animate-pulse cursor-pointer"
+                title="Overlay 2 selected trials directly on the IndexedDB LineChart"
               >
                 <GitCompare className="w-3.5 h-3.5" />
                 <span>Compare Selected (2)</span>
@@ -1133,12 +897,12 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
 
             {savedSessions.length >= 2 && selectedSessionIds.length !== 2 && (
               <button
-                onClick={() => handleOpenCompareModal()}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-950 hover:bg-cyan-900 border border-cyan-800 text-cyan-300 transition-all flex items-center space-x-1.5"
-                title="Open side-by-side behavioral comparison view for two saved trials"
+                onClick={() => handleOpenCompareOverlay()}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-950 hover:bg-cyan-900 border border-cyan-800 text-cyan-300 transition-all flex items-center space-x-1.5 cursor-pointer"
+                title="Compare two saved trials overlaid on the IndexedDB LineChart"
               >
                 <GitCompare className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Side-by-Side Compare</span>
+                <span>Overlay Compare</span>
               </button>
             )}
 
@@ -1297,9 +1061,9 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
 
                     {savedSessions.length >= 2 && (
                       <button
-                        onClick={() => handleOpenCompareModal(session.id)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-950/80 hover:bg-purple-900 border border-purple-800 text-purple-200 transition-all flex items-center space-x-1"
-                        title="Compare this trial side-by-side with another saved trial"
+                        onClick={() => handleOpenCompareOverlay(session.id)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-950/80 hover:bg-purple-900 border border-purple-800 text-purple-200 transition-all flex items-center space-x-1 cursor-pointer"
+                        title="Overlay this trial side-by-side with another saved trial on the LineChart"
                       >
                         <GitCompare className="w-3.5 h-3.5 text-purple-400" />
                         <span>Compare</span>
@@ -1358,6 +1122,29 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
           </div>
         )}
       </div>
+
+      {/* IndexedDB Session Analytics & Side-by-Side Comparison Overlay LineChart */}
+      <StoredSessionTrendsChart
+        savedSessions={savedSessions}
+        mode={trendChartMode}
+        onModeChange={(nextMode) => {
+          if (nextMode === 'compare' && (!compareSessionAId || !compareSessionBId) && savedSessions.length > 0) {
+            setCompareSessionAId(savedSessions[0].id);
+            setCompareSessionBId((savedSessions[1] || savedSessions[0]).id);
+          }
+          setTrendChartMode(nextMode);
+        }}
+        selectedSessionId={selectedTrendSessionId}
+        onSelectSessionId={setSelectedTrendSessionId}
+        compareSessionAId={compareSessionAId}
+        onCompareSessionAIdChange={setCompareSessionAId}
+        compareSessionBId={compareSessionBId}
+        onCompareSessionBIdChange={setCompareSessionBId}
+        compareMetricKey={compareMetricKey}
+        onCompareMetricKeyChange={setCompareMetricKey}
+        compareXAxisMode={compareXAxisMode}
+        onCompareXAxisModeChange={setCompareXAxisMode}
+      />
 
       {/* Biometric Journal: Time-Stamped Spike Annotations Persisted in IndexedDB */}
       <BiometricJournalSection
@@ -1477,22 +1264,25 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-          {faCsList.map(au => (
-            <div key={au.code} className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-cyan-400">{au.code}</span>
-                <span className="text-xs font-mono font-bold text-white">{au.val.toFixed(2)}</span>
+          {FACS_ACTION_UNIT_DEFINITIONS.map(au => {
+            const val = au.getValue(aus);
+            return (
+              <div key={au.code} className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono font-bold text-cyan-400">{au.code}</span>
+                  <span className="text-xs font-mono font-bold text-white">{val.toFixed(2)}</span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-300 block truncate">{au.name}</span>
+                <div className="w-full bg-slate-900 rounded-full h-1.5 overflow-hidden border border-slate-800">
+                  <div
+                    className="h-full bg-purple-500 transition-all duration-200"
+                    style={{ width: `${val * 100}%` }}
+                  />
+                </div>
+                <span className="text-[9px] text-slate-500 block truncate">{au.desc}</span>
               </div>
-              <span className="text-[11px] font-medium text-slate-300 block truncate">{au.name}</span>
-              <div className="w-full bg-slate-900 rounded-full h-1.5 overflow-hidden border border-slate-800">
-                <div
-                  className="h-full bg-purple-500 transition-all duration-200"
-                  style={{ width: `${au.val * 100}%` }}
-                />
-              </div>
-              <span className="text-[9px] text-slate-500 block truncate">{au.desc}</span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -1528,7 +1318,7 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
                     <td className="px-3 py-1.5">{pt.y.toFixed(4)}</td>
                     <td className="px-3 py-1.5">{pt.z ? pt.z.toFixed(4) : '0.0000'}</td>
                     <td className="px-3 py-1.5 text-slate-400 font-sans text-[11px]">
-                      {idx === 1 ? 'Nose Tip' : idx === 152 ? 'Chin Base' : idx === 33 ? 'Left Eye Corner' : idx === 362 ? 'Right Eye Corner' : `Face Landmark #${idx}`}
+                      {KEY_LANDMARK_ANATOMY_MAP[idx] ?? `Face Landmark #${idx}`}
                     </td>
                   </tr>
                 ))}
@@ -1545,21 +1335,19 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
           </h3>
 
           <div className="space-y-3 font-mono text-xs">
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1">
-              <span className="text-slate-400 text-[10px] block font-bold text-cyan-400">Python (Pandas)</span>
-              <code className="text-slate-300 text-[11px] block bg-slate-900 p-1.5 rounded select-all overflow-x-auto">
-                import pandas as pd<br/>
-                df = pd.read_csv("session.csv")
-              </code>
-            </div>
-
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1">
-              <span className="text-slate-400 text-[10px] block font-bold text-purple-400">R Statistical Environment</span>
-              <code className="text-slate-300 text-[11px] block bg-slate-900 p-1.5 rounded select-all overflow-x-auto">
-                df &lt;- read.csv("session.csv")<br/>
-                plot(df$ear_avg, type="l")
-              </code>
-            </div>
+            {RESEARCH_IMPORT_SNIPPETS.map(snippet => (
+              <div key={snippet.id} className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1">
+                <span className={`text-[10px] block font-bold ${snippet.accentClass}`}>{snippet.title}</span>
+                <code className="text-slate-300 text-[11px] block bg-slate-900 p-1.5 rounded select-all overflow-x-auto">
+                  {snippet.lines.map((line, i) => (
+                    <React.Fragment key={i}>
+                      {line}
+                      {i < snippet.lines.length - 1 && <br />}
+                    </React.Fragment>
+                  ))}
+                </code>
+              </div>
+            ))}
 
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
               <span className="text-slate-400 text-[10px] block">Blink Frequency</span>
@@ -1893,20 +1681,23 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
             <div className="space-y-2">
               <h4 className="text-xs font-bold text-slate-300 flex items-center space-x-1.5">
                 <TrendingUp className="w-4 h-4 text-cyan-400" />
-                <span>Session Biometric Dynamics (Valence & Engagement)</span>
+                <span>Session Biometric Dynamics (Valence, Arousal &amp; Engagement)</span>
               </h4>
               <div className="w-full h-48 bg-slate-950 p-2 rounded-xl border border-slate-800">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={activeInspectedSession.frames.map((f, i) => ({
                     frame: i + 1,
                     valence: Number((f.metrics.valence ?? 0).toFixed(3)),
+                    arousal: Number((f.metrics.arousal ?? 0).toFixed(3)),
                     engagement: Number((f.metrics.engagement ?? 0).toFixed(3))
                   }))}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
                     <XAxis dataKey="frame" stroke="#64748b" fontSize={10} />
                     <YAxis domain={[-1, 1]} stroke="#64748b" fontSize={10} />
                     <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px' }} />
+                    <Legend verticalAlign="top" height={24} wrapperStyle={{ fontSize: '11px' }} />
                     <Line type="monotone" dataKey="valence" name="Valence" stroke="#06b6d4" strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="arousal" name="Arousal" stroke="#f59e0b" strokeWidth={2} dot={false} />
                     <Line type="monotone" dataKey="engagement" name="Engagement" stroke="#a855f7" strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
@@ -1939,7 +1730,7 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
                         <td className="px-3 py-1 text-purple-400">{f.metrics.dominantEmotion}</td>
                         <td className="px-3 py-1">{f.metrics.valence?.toFixed(3)}</td>
                         <td className="px-3 py-1 text-emerald-400">{f.metrics.earAverage?.toFixed(3)}</td>
-                        <td className="px-3 py-1 text-amber-400">{f.metrics.marAverage?.toFixed(3)}</td>
+                        <td className="px-3 py-1 text-amber-400">{f.metrics.mar?.toFixed(3)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1955,12 +1746,12 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
                     onClick={() => {
                       const inspectedId = activeInspectedSession.id;
                       setActiveInspectedSession(null);
-                      handleOpenCompareModal(inspectedId);
+                      handleOpenCompareOverlay(inspectedId);
                     }}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-purple-950/90 hover:bg-purple-900 border border-purple-800 text-purple-200 transition-all flex items-center space-x-1.5"
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-purple-950/90 hover:bg-purple-900 border border-purple-800 text-purple-200 transition-all flex items-center space-x-1.5 cursor-pointer"
                   >
                     <GitCompare className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Compare Trial</span>
+                    <span>Compare on LineChart</span>
                   </button>
                 )}
                 <button
@@ -1978,418 +1769,6 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Side-by-Side Trial Comparison Modal */}
-      {showCompareModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-5xl w-full p-6 shadow-2xl space-y-6 my-8">
-            
-            {/* Modal Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-4 gap-3">
-              <div className="flex items-center space-x-3">
-                <div className="p-2.5 bg-cyan-950 border border-cyan-800 rounded-xl text-cyan-400">
-                  <GitCompare className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-base text-white flex items-center space-x-2">
-                    <span>Side-by-Side Behavioral Trial Comparison</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">
-                      IndexedDB Overlaid Analytics
-                    </span>
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Compare two experimental trials directly. Overlay time-series biometric streams on Recharts and evaluate statistical behavioral deltas.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-2">
-                {sessionA && sessionB && (
-                  <button
-                    onClick={handleExportComparisonCSV}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white transition-all shadow flex items-center space-x-1.5"
-                    title="Export comparison report and frame-by-frame aligned time-series to CSV"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export Comparison CSV</span>
-                  </button>
-                )}
-                <button
-                  onClick={() => setShowCompareModal(false)}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Trial Selectors Bar */}
-            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-center">
-                
-                {/* Session A Selector */}
-                <div className="md:col-span-5 space-y-1">
-                  <label className="text-xs font-bold text-cyan-400 flex items-center space-x-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
-                    <span>Session A (Cyan Stream)</span>
-                  </label>
-                  <select
-                    value={compareSessionAId}
-                    onChange={e => setCompareSessionAId(e.target.value)}
-                    className="w-full bg-slate-900 border border-cyan-800/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
-                  >
-                    {savedSessions.map(s => (
-                      <option key={`a_${s.id}`} value={s.id}>
-                        {s.experimentName || s.title} {s.subjectId ? `[Subj: ${s.subjectId}]` : ''} ({s.frameCount}f / {s.durationSeconds}s)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Swap Button */}
-                <div className="md:col-span-1 text-center pt-3 md:pt-4">
-                  <button
-                    onClick={handleSwapCompareSessions}
-                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-all shadow"
-                    title="Swap Session A and Session B"
-                  >
-                    <ArrowRightLeft className="w-4 h-4 mx-auto" />
-                  </button>
-                </div>
-
-                {/* Session B Selector */}
-                <div className="md:col-span-5 space-y-1">
-                  <label className="text-xs font-bold text-amber-400 flex items-center space-x-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                    <span>Session B (Amber Stream)</span>
-                  </label>
-                  <select
-                    value={compareSessionBId}
-                    onChange={e => setCompareSessionBId(e.target.value)}
-                    className="w-full bg-slate-900 border border-amber-800/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-mono"
-                  >
-                    {savedSessions.map(s => (
-                      <option key={`b_${s.id}`} value={s.id}>
-                        {s.experimentName || s.title} {s.subjectId ? `[Subj: ${s.subjectId}]` : ''} ({s.frameCount}f / {s.durationSeconds}s)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-              </div>
-            </div>
-
-            {/* Overlaid Recharts Metric Chart Section */}
-            {sessionA && sessionB && (
-              <div className="space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
-                    <TrendingUp className="w-4 h-4 text-cyan-400" />
-                    <span>Overlaid Time-Series Biometric Stream</span>
-                  </h4>
-
-                  {/* Graph Metric Picker & Axis Settings */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Metric Selection Tabs */}
-                    <div className="bg-slate-950 p-1 rounded-xl border border-slate-800 flex flex-wrap items-center gap-1 text-[11px]">
-                      {[
-                        { key: 'valence', label: 'Valence' },
-                        { key: 'engagement', label: 'Engagement (%)' },
-                        { key: 'earAverage', label: 'EAR' },
-                        { key: 'mar', label: 'MAR' },
-                        { key: 'frustration', label: 'Frustration' },
-                        { key: 'confusion', label: 'Confusion' },
-                        { key: 'au04', label: 'FACS AU04' },
-                        { key: 'au12', label: 'FACS AU12' },
-                        { key: 'pitch', label: 'Head Pitch' }
-                      ].map(m => (
-                        <button
-                          key={m.key}
-                          onClick={() => setCompareMetricKey(m.key as any)}
-                          className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
-                            compareMetricKey === m.key
-                              ? 'bg-purple-600 text-white shadow'
-                              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* X-Axis Mode Toggle */}
-                    <div className="bg-slate-950 p-1 rounded-xl border border-slate-800 flex items-center space-x-1 text-[11px] font-mono">
-                      <button
-                        onClick={() => setCompareXAxisMode('frame')}
-                        className={`px-2 py-1 rounded-lg transition-all ${
-                          compareXAxisMode === 'frame' ? 'bg-slate-800 text-white' : 'text-slate-500 hover:text-slate-300'
-                        }`}
-                      >
-                        Frames
-                      </button>
-                      <button
-                        onClick={() => setCompareXAxisMode('time')}
-                        className={`px-2 py-1 rounded-lg transition-all ${
-                          compareXAxisMode === 'time' ? 'bg-slate-800 text-white' : 'text-slate-500 hover:text-slate-300'
-                        }`}
-                      >
-                        Seconds
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Overlaid Recharts Line Chart */}
-                <div className="w-full h-64 bg-slate-950 p-3 rounded-2xl border border-slate-800">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={comparisonGraphData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                      <XAxis dataKey="timeLabel" stroke="#64748b" fontSize={10} />
-                      <YAxis stroke="#64748b" fontSize={10} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#334155',
-                          borderRadius: '0.75rem',
-                          color: '#fff',
-                          fontSize: '12px',
-                          boxShadow: '0 10px 25px -5px rgba(0,0,0,0.5)'
-                        }}
-                      />
-                      <Legend
-                        verticalAlign="top"
-                        height={36}
-                        wrapperStyle={{ fontSize: '11px', color: '#94a3b8' }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="valA"
-                        name={`Session A: ${sessionA.experimentName || sessionA.title}`}
-                        stroke="#06b6d4"
-                        strokeWidth={2.5}
-                        dot={false}
-                        connectNulls
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="valB"
-                        name={`Session B: ${sessionB.experimentName || sessionB.title}`}
-                        stroke="#f59e0b"
-                        strokeWidth={2.5}
-                        dot={false}
-                        connectNulls
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            )}
-
-            {/* Side-by-Side Metric Comparison & Behavioral Delta Analysis Cards */}
-            {sessionA && sessionB && (
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
-                  <Scale className="w-4 h-4 text-purple-400" />
-                  <span>Behavioral Summary & Statistical Delta Comparison</span>
-                </h4>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  
-                  {/* Session A Card */}
-                  <div className="bg-slate-950 p-4 rounded-xl border border-cyan-800/80 space-y-3 font-mono text-xs">
-                    <div className="border-b border-cyan-900/60 pb-2">
-                      <span className="text-[10px] text-cyan-400 font-bold uppercase tracking-wider block">Session A</span>
-                      <h5 className="font-bold text-sm text-white truncate">{sessionA.experimentName || sessionA.title}</h5>
-                      <p className="text-[10px] text-slate-400 truncate">
-                        ID: {sessionA.id} • {sessionA.frameCount} frames ({sessionA.durationSeconds}s)
-                      </p>
-                    </div>
-
-                    <div className="space-y-1.5 text-[11px]">
-                      {sessionA.subjectId && (
-                        <div className="flex justify-between text-slate-300">
-                          <span className="text-slate-500">Subject ID:</span>
-                          <span className="font-bold text-amber-300">{sessionA.subjectId}</span>
-                        </div>
-                      )}
-                      {sessionA.researcherName && (
-                        <div className="flex justify-between text-slate-300">
-                          <span className="text-slate-500">Researcher:</span>
-                          <span className="text-cyan-300">{sessionA.researcherName}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Dominant Emotion:</span>
-                        <span className="font-bold text-purple-300">{sessionA.summaryStats.dominantEmotion}</span>
-                      </div>
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Avg Valence:</span>
-                        <span className="font-bold text-cyan-400">
-                          {sessionA.summaryStats.avgValence >= 0 ? `+${sessionA.summaryStats.avgValence}` : sessionA.summaryStats.avgValence}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Avg Engagement:</span>
-                        <span className="font-bold text-purple-400">
-                          {(sessionA.summaryStats.avgEngagement * 100).toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Avg EAR / MAR:</span>
-                        <span className="text-emerald-400">
-                          {sessionA.summaryStats.avgEar} / {sessionA.summaryStats.avgMar}
-                        </span>
-                      </div>
-                    </div>
-
-                    {(sessionA.researcherNotes || sessionA.notes) && (
-                      <p className="text-[10px] text-slate-400 italic bg-slate-900 p-2 rounded-lg border border-slate-800">
-                        "{sessionA.researcherNotes || sessionA.notes}"
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Behavioral Delta Analysis Card (Middle) */}
-                  <div className="bg-slate-950 p-4 rounded-xl border border-purple-800/80 space-y-3 font-mono text-xs flex flex-col justify-between">
-                    <div>
-                      <div className="border-b border-purple-900/60 pb-2">
-                        <span className="text-[10px] text-purple-400 font-bold uppercase tracking-wider block">Behavioral Delta (Δ = B - A)</span>
-                        <h5 className="font-bold text-sm text-white">Statistical Variance</h5>
-                      </div>
-
-                      <div className="space-y-2 mt-3 text-[11px]">
-                        {/* Valence Delta */}
-                        {(() => {
-                          const deltaVal = sessionB.summaryStats.avgValence - sessionA.summaryStats.avgValence;
-                          return (
-                            <div className="flex items-center justify-between bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400">Δ Valence:</span>
-                              <span className={`font-bold ${deltaVal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {deltaVal >= 0 ? `+${deltaVal.toFixed(3)}` : deltaVal.toFixed(3)}
-                              </span>
-                            </div>
-                          );
-                        })()}
-
-                        {/* Engagement Delta */}
-                        {(() => {
-                          const deltaEng = (sessionB.summaryStats.avgEngagement - sessionA.summaryStats.avgEngagement) * 100;
-                          return (
-                            <div className="flex items-center justify-between bg-slate-900 p-2 rounded-lg border border-slate-800">
-                              <span className="text-slate-400">Δ Engagement:</span>
-                              <span className={`font-bold ${deltaEng >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {deltaEng >= 0 ? `+${deltaEng.toFixed(1)}%` : `${deltaEng.toFixed(1)}%`}
-                              </span>
-                            </div>
-                          );
-                        })()}
-
-                        {/* EAR / MAR Deltas */}
-                        <div className="flex items-center justify-between bg-slate-900 p-2 rounded-lg border border-slate-800">
-                          <span className="text-slate-400">Δ EAR / Δ MAR:</span>
-                          <span className="font-bold text-amber-300">
-                            {(sessionB.summaryStats.avgEar - sessionA.summaryStats.avgEar).toFixed(3)} / {(sessionB.summaryStats.avgMar - sessionA.summaryStats.avgMar).toFixed(3)}
-                          </span>
-                        </div>
-
-                        {/* Emotion Shift Indicator */}
-                        <div className="bg-slate-900 p-2 rounded-lg border border-slate-800 space-y-1">
-                          <span className="text-[10px] text-slate-500 block">Emotion State Transition:</span>
-                          <div className="flex items-center space-x-2 text-xs">
-                            <span className="text-cyan-400 font-bold">{sessionA.summaryStats.dominantEmotion}</span>
-                            <span className="text-slate-500">➔</span>
-                            <span className="text-amber-400 font-bold">{sessionB.summaryStats.dominantEmotion}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg bg-purple-950/40 border border-purple-800/60 text-[11px] text-purple-200 font-sans mt-3">
-                      <strong className="block text-[10px] font-mono text-purple-300 uppercase font-bold mb-0.5">Automated Finding:</strong>
-                      {sessionA.id === sessionB.id ? (
-                        <span>Selecting two distinct sessions allows comparing baseline vs task-loaded trial responses.</span>
-                      ) : sessionB.summaryStats.avgEngagement > sessionA.summaryStats.avgEngagement ? (
-                        <span>Trial B exhibited higher cognitive engagement (+{((sessionB.summaryStats.avgEngagement - sessionA.summaryStats.avgEngagement) * 100).toFixed(1)}%) than Trial A.</span>
-                      ) : (
-                        <span>Trial A demonstrated higher cognitive focus than Trial B.</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Session B Card */}
-                  <div className="bg-slate-950 p-4 rounded-xl border border-amber-800/80 space-y-3 font-mono text-xs">
-                    <div className="border-b border-amber-900/60 pb-2">
-                      <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider block">Session B</span>
-                      <h5 className="font-bold text-sm text-white truncate">{sessionB.experimentName || sessionB.title}</h5>
-                      <p className="text-[10px] text-slate-400 truncate">
-                        ID: {sessionB.id} • {sessionB.frameCount} frames ({sessionB.durationSeconds}s)
-                      </p>
-                    </div>
-
-                    <div className="space-y-1.5 text-[11px]">
-                      {sessionB.subjectId && (
-                        <div className="flex justify-between text-slate-300">
-                          <span className="text-slate-500">Subject ID:</span>
-                          <span className="font-bold text-amber-300">{sessionB.subjectId}</span>
-                        </div>
-                      )}
-                      {sessionB.researcherName && (
-                        <div className="flex justify-between text-slate-300">
-                          <span className="text-slate-500">Researcher:</span>
-                          <span className="text-cyan-300">{sessionB.researcherName}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Dominant Emotion:</span>
-                        <span className="font-bold text-amber-300">{sessionB.summaryStats.dominantEmotion}</span>
-                      </div>
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Avg Valence:</span>
-                        <span className="font-bold text-cyan-400">
-                          {sessionB.summaryStats.avgValence >= 0 ? `+${sessionB.summaryStats.avgValence}` : sessionB.summaryStats.avgValence}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Avg Engagement:</span>
-                        <span className="font-bold text-purple-400">
-                          {(sessionB.summaryStats.avgEngagement * 100).toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-slate-300">
-                        <span className="text-slate-500">Avg EAR / MAR:</span>
-                        <span className="text-emerald-400">
-                          {sessionB.summaryStats.avgEar} / {sessionB.summaryStats.avgMar}
-                        </span>
-                      </div>
-                    </div>
-
-                    {(sessionB.researcherNotes || sessionB.notes) && (
-                      <p className="text-[10px] text-slate-400 italic bg-slate-900 p-2 rounded-lg border border-slate-800">
-                        "{sessionB.researcherNotes || sessionB.notes}"
-                      </p>
-                    )}
-                  </div>
-
-                </div>
-              </div>
-            )}
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between border-t border-slate-800 pt-3">
-              <span className="text-[11px] text-slate-500 font-mono">
-                Showing {comparisonGraphData.length} synchronized data points across trials
-              </span>
-              <button
-                onClick={() => setShowCompareModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 transition-all"
-              >
-                Close Comparison
-              </button>
-            </div>
-
           </div>
         </div>
       )}

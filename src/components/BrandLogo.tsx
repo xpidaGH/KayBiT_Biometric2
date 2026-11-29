@@ -1,95 +1,97 @@
 /**
  * KBT Brand Logo & Multi-Platform App Icon Components
- * Sized and masked per kbt-integration-guide.txt for:
- * - Web Header Bars (40x40px squircle)
- * - Mobile App Bars (iOS/Android 28x28px squircle)
- * - Desktop Title Bars (Windows/macOS 20x20px & 64x64px app icon)
+ * Reads squircle mask geometry & variant specs from src/data/svgAssets.ts
  */
 
 import React from 'react';
 import { Activity } from 'lucide-react';
+import {
+  BRAND_ICON_VARIANTS,
+  KBT_APP_ICON_SRC,
+  KBT_BRAND_LOGO_SRC,
+  SQUIRCLE_SVG_DATA_URI,
+} from '../data/svgAssets';
 
-export const KBT_APP_ICON_SRC = '/src/assets/images/kbt_app_icon_1793931768519.jpg';
-export const KBT_BRAND_LOGO_SRC = '/src/assets/images/kbt_brand_logo_1793931768983.jpg';
-
-interface LogoProps {
+interface KbtLogoMarkProps {
+  src: string;
+  alt: string;
+  sizeClass: string;
+  iconSizeClass: string;
+  useSquircle?: boolean;
   className?: string;
 }
 
-/**
- * Web Header Bar Brand Logo (40x40px with squircle mask)
- */
-export const WebHeaderLogo: React.FC<LogoProps> = ({ className = '' }) => {
-  const [imgError, setImgError] = React.useState(false);
-
-  return (
-    <div
-      className={`relative w-10 h-10 bg-gradient-to-br from-zinc-900 to-black p-1 mask-squircle flex items-center justify-center border border-lime-400/30 shrink-0 ${className}`}
-    >
-      {!imgError ? (
-        <img
-          src={KBT_BRAND_LOGO_SRC}
-          alt="KBT Web Brand Logo"
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-cover mask-squircle filter drop-shadow-[0_0_8px_rgba(163,230,53,0.45)]"
-        />
-      ) : (
-        <Activity className="w-5 h-5 text-lime-400" />
-      )}
-    </div>
-  );
+const squircleMaskStyle: React.CSSProperties = {
+  maskImage: `url("${SQUIRCLE_SVG_DATA_URI}")`,
+  WebkitMaskImage: `url("${SQUIRCLE_SVG_DATA_URI}")`,
+  maskSize: '100% 100%',
+  WebkitMaskSize: '100% 100%',
+  maskRepeat: 'no-repeat',
+  WebkitMaskRepeat: 'no-repeat',
 };
 
-/**
- * Mobile App Bar Brand Logo (iOS / Android 28x28px squircle)
- */
-export const MobileAppBarLogo: React.FC<LogoProps> = ({ className = '' }) => {
+const KbtLogoMark: React.FC<KbtLogoMarkProps> = ({
+  src,
+  alt,
+  sizeClass,
+  iconSizeClass,
+  useSquircle = true,
+  className = '',
+}) => {
   const [imgError, setImgError] = React.useState(false);
 
   return (
     <div
-      className={`relative w-7 h-7 bg-zinc-950 p-0.5 mask-squircle flex items-center justify-center border border-lime-400/30 shrink-0 ${className}`}
+      style={useSquircle ? squircleMaskStyle : undefined}
+      className={`relative ${sizeClass} bg-gradient-to-br from-zinc-900 to-black p-0.5 flex items-center justify-center border border-lime-400/30 shrink-0 ${
+        useSquircle ? '' : 'rounded-md overflow-hidden'
+      } ${className}`}
     >
       {!imgError ? (
         <img
-          src={KBT_BRAND_LOGO_SRC}
-          alt="KBT Mobile App Bar Logo"
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-cover mask-squircle"
-        />
-      ) : (
-        <Activity className="w-4 h-4 text-lime-400" />
-      )}
-    </div>
-  );
-};
-
-/**
- * Desktop Title Bar Application Icon (Windows / macOS 20x20px compact icon)
- */
-export const DesktopTitleBarIcon: React.FC<LogoProps> = ({ className = '' }) => {
-  const [imgError, setImgError] = React.useState(false);
-
-  return (
-    <div
-      className={`relative w-5 h-5 bg-zinc-950 rounded-md overflow-hidden flex items-center justify-center border border-lime-400/25 shrink-0 ${className}`}
-    >
-      {!imgError ? (
-        <img
-          src={KBT_APP_ICON_SRC}
-          alt="KBT Desktop Title Bar Icon"
+          src={src}
+          alt={alt}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="w-full h-full object-cover"
         />
       ) : (
-        <Activity className="w-3.5 h-3.5 text-lime-400" />
+        <Activity className={`${iconSizeClass} text-lime-400`} />
       )}
     </div>
   );
 };
+
+export const WebHeaderLogo: React.FC<{ className?: string }> = ({ className }) => (
+  <KbtLogoMark
+    src={KBT_BRAND_LOGO_SRC}
+    alt="KBT Web Brand Logo"
+    sizeClass="w-10 h-10 p-1"
+    iconSizeClass="w-5 h-5"
+    className={className}
+  />
+);
+
+export const MobileAppBarLogo: React.FC<{ className?: string }> = ({ className }) => (
+  <KbtLogoMark
+    src={KBT_BRAND_LOGO_SRC}
+    alt="KBT Mobile App Bar Logo"
+    sizeClass="w-7 h-7"
+    iconSizeClass="w-4 h-4"
+    className={className}
+  />
+);
+
+export const DesktopTitleBarIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <KbtLogoMark
+    src={KBT_APP_ICON_SRC}
+    alt="KBT Desktop Title Bar Icon"
+    sizeClass="w-5 h-5"
+    iconSizeClass="w-3.5 h-3.5"
+    useSquircle={false}
+    className={className}
+  />
+);
 
 /**
  * Multi-Platform Icon & Brand Logo Size Specification Strip
@@ -112,51 +114,34 @@ export const MultiPlatformBrandStrip: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {/* Desktop Title Bar (Windows / macOS) */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <DesktopTitleBarIcon />
-            <div>
-              <div className="text-xs font-semibold text-slate-200">Desktop Title Bar</div>
-              <div className="text-[11px] font-mono text-slate-400">Windows .ico / macOS .icns · 20×20px</div>
+        {BRAND_ICON_VARIANTS.map(variant => (
+          <div
+            key={variant.id}
+            className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between"
+          >
+            <div className="flex items-center gap-2.5">
+              {variant.id === 'desktop' && <DesktopTitleBarIcon />}
+              {variant.id === 'mobile' && <MobileAppBarLogo />}
+              {variant.id === 'web' && <WebHeaderLogo />}
+              <div>
+                <div className="text-xs font-semibold text-slate-200">{variant.title}</div>
+                <div className="text-[11px] font-mono text-slate-400">{variant.specLabel}</div>
+              </div>
             </div>
-          </div>
-          <img
-            src={KBT_APP_ICON_SRC}
-            alt="Desktop 48px App Icon"
-            referrerPolicy="no-referrer"
-            className="w-10 h-10 mask-squircle object-cover border border-lime-400/20"
-          />
-        </div>
 
-        {/* Mobile App Bar (iOS / Android) */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <MobileAppBarLogo />
-            <div>
-              <div className="text-xs font-semibold text-slate-200">Mobile App Bar</div>
-              <div className="text-[11px] font-mono text-slate-400">iOS &amp; Android Adaptive · 28×28px</div>
-            </div>
+            {variant.statusLabel ? (
+              <span className="text-[11px] font-mono text-emerald-400">{variant.statusLabel}</span>
+            ) : (
+              <img
+                src={variant.previewSrc}
+                alt={variant.previewAlt}
+                referrerPolicy="no-referrer"
+                style={squircleMaskStyle}
+                className="w-10 h-10 object-cover border border-lime-400/20"
+              />
+            )}
           </div>
-          <img
-            src={KBT_BRAND_LOGO_SRC}
-            alt="Mobile 48px Brand Logo"
-            referrerPolicy="no-referrer"
-            className="w-10 h-10 mask-squircle object-cover border border-lime-400/20"
-          />
-        </div>
-
-        {/* Web Header Bar */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <WebHeaderLogo />
-            <div>
-              <div className="text-xs font-semibold text-slate-200">Web Header Bar</div>
-              <div className="text-[11px] font-mono text-slate-400">Browser &amp; PWA · 40×40px</div>
-            </div>
-          </div>
-          <span className="text-[11px] font-mono text-emerald-400">Active</span>
-        </div>
+        ))}
       </div>
     </div>
   );

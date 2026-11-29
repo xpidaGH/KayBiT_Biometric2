@@ -3,10 +3,10 @@
 /* KBT Brand Squircle Mask Utility (per kbt-integration-guide) */
 @layer utilities {
   .mask-squircle {
-    mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="black" d="M 0,50 C 0,4 4,0 50,0 C 96,0 100,4 100,50 C 100,96 96,100 50,100 C 4,100 0,96 0,50 Z"/></svg>');
+    mask-image: var(--kbt-squircle-mask);
     mask-size: 100% 100%;
     mask-repeat: no-repeat;
-    -webkit-mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="black" d="M 0,50 C 0,4 4,0 50,0 C 96,0 100,4 100,50 C 100,96 96,100 50,100 C 4,100 0,96 0,50 Z"/></svg>');
+    -webkit-mask-image: var(--kbt-squircle-mask);
     -webkit-mask-size: 100% 100%;
     -webkit-mask-repeat: no-repeat;
   }

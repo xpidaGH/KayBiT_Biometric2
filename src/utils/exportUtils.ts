@@ -3,6 +3,7 @@
  */
 
 import { BiometricFrameLog, BiometricMetrics, Point3D, RecordedFrameData } from '../types/biometrics';
+import { SQLCIPHER_DDL_SCHEMA } from '../data/biometricConfig';
 
 export interface CsvExportOptions {
   includeBasicInfo: boolean;      // frame_id, timestamp_iso, timestamp_ms, fps, latency_ms
@@ -319,45 +320,100 @@ export function exportMultipleSessionsToCombinedCSV(
 }
 
 /**
+ * Generates an aligned CSV report comparing two IndexedDB research sessions
+ */
+export function exportComparisonReportToCSV(
+  sessionA: {
+    id: string;
+    title: string;
+    experimentName?: string;
+    subjectId?: string;
+    researcherName?: string;
+    summaryStats: {
+      avgValence: number;
+      avgEngagement: number;
+      avgEar: number;
+      avgMar: number;
+      dominantEmotion: string;
+    };
+    frames: RecordedFrameData[];
+  },
+  sessionB: {
+    id: string;
+    title: string;
+    experimentName?: string;
+    subjectId?: string;
+    researcherName?: string;
+    summaryStats: {
+      avgValence: number;
+      avgEngagement: number;
+      avgEar: number;
+      avgMar: number;
+      dominantEmotion: string;
+    };
+    frames: RecordedFrameData[];
+  }
+): string {
+  const lines: string[] = [];
+  const esc = (s: string) => (s || '').replace(/"/g, '""');
+
+  lines.push('EXPERIMENTAL TRIAL BEHAVIORAL COMPARISON REPORT');
+  lines.push(`Generated,${new Date().toISOString()}`);
+  lines.push(
+    `Session A ID,${sessionA.id},Experiment Name,"${esc(sessionA.experimentName || sessionA.title)}",Subject ID,"${esc(sessionA.subjectId || 'N/A')}",Researcher,"${esc(sessionA.researcherName || 'N/A')}",Dominant Emotion,${sessionA.summaryStats.dominantEmotion}`
+  );
+  lines.push(
+    `Session B ID,${sessionB.id},Experiment Name,"${esc(sessionB.experimentName || sessionB.title)}",Subject ID,"${esc(sessionB.subjectId || 'N/A')}",Researcher,"${esc(sessionB.researcherName || 'N/A')}",Dominant Emotion,${sessionB.summaryStats.dominantEmotion}`
+  );
+  lines.push('');
+  lines.push('SUMMARY STATISTICAL DELTAS');
+  lines.push('Metric,Session A,Session B,Delta (B - A)');
+  lines.push(
+    `Avg Valence,${sessionA.summaryStats.avgValence},${sessionB.summaryStats.avgValence},${(sessionB.summaryStats.avgValence - sessionA.summaryStats.avgValence).toFixed(3)}`
+  );
+  lines.push(
+    `Avg Engagement (%),${(sessionA.summaryStats.avgEngagement * 100).toFixed(1)},${(sessionB.summaryStats.avgEngagement * 100).toFixed(1)},${((sessionB.summaryStats.avgEngagement - sessionA.summaryStats.avgEngagement) * 100).toFixed(1)}`
+  );
+  lines.push(
+    `Avg EAR,${sessionA.summaryStats.avgEar},${sessionB.summaryStats.avgEar},${(sessionB.summaryStats.avgEar - sessionA.summaryStats.avgEar).toFixed(3)}`
+  );
+  lines.push(
+    `Avg MAR,${sessionA.summaryStats.avgMar},${sessionB.summaryStats.avgMar},${(sessionB.summaryStats.avgMar - sessionA.summaryStats.avgMar).toFixed(3)}`
+  );
+  lines.push('');
+  lines.push('TIME-SERIES OVERLAY FRAME DATA');
+  lines.push(
+    'Frame_Index,Time_Seconds,Valence_SessionA,Valence_SessionB,Arousal_SessionA,Arousal_SessionB,Engagement_Pct_SessionA,Engagement_Pct_SessionB,EAR_SessionA,EAR_SessionB,MAR_SessionA,MAR_SessionB'
+  );
+
+  const maxLen = Math.max(sessionA.frames.length, sessionB.frames.length);
+  for (let i = 0; i < maxLen; i++) {
+    const fA = sessionA.frames[i];
+    const fB = sessionB.frames[i];
+    lines.push(
+      [
+        i + 1,
+        (i * 0.1).toFixed(1),
+        fA ? fA.metrics.valence?.toFixed(3) ?? '' : '',
+        fB ? fB.metrics.valence?.toFixed(3) ?? '' : '',
+        fA ? fA.metrics.arousal?.toFixed(3) ?? '' : '',
+        fB ? fB.metrics.arousal?.toFixed(3) ?? '' : '',
+        fA ? ((fA.metrics.engagement ?? 0) * 100).toFixed(1) : '',
+        fB ? ((fB.metrics.engagement ?? 0) * 100).toFixed(1) : '',
+        fA ? fA.metrics.earAverage?.toFixed(3) ?? '' : '',
+        fB ? fB.metrics.earAverage?.toFixed(3) ?? '' : '',
+        fA ? fA.metrics.mar?.toFixed(3) ?? '' : '',
+        fB ? fB.metrics.mar?.toFixed(3) ?? '' : '',
+      ].join(',')
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
  * Generates SQLCipher DDL schema for student research
  */
 export function getSQLCipherSchema(): string {
-  return `-- KayBiT_Biometric2 SQLCipher Encrypted Database DDL
--- Cipher: AES-256-CBC with HMAC-SHA512 verification
-
-PRAGMA key = 'SECRET_STUDENT_PASSPHRASE_KAYBIT_2026';
-PRAGMA cipher_page_size = 4096;
-PRAGMA kdf_iter = 256000;
-
-CREATE TABLE IF NOT EXISTS biometric_users (
-    user_id TEXT PRIMARY KEY,
-    enrolled_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    template_hash TEXT NOT NULL,
-    feature_vector_blob BLOB NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS research_sessions (
-    session_id TEXT PRIMARY KEY,
-    subject_id TEXT,
-    started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    fps_average REAL,
-    total_frames INTEGER,
-    FOREIGN KEY(subject_id) REFERENCES biometric_users(user_id)
-);
-
-CREATE TABLE IF NOT EXISTS time_series_landmarks (
-    frame_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id TEXT NOT NULL,
-    timestamp_ms INTEGER NOT NULL,
-    ear REAL,
-    mar REAL,
-    yaw REAL,
-    pitch REAL,
-    roll REAL,
-    valence REAL,
-    arousal REAL,
-    action_units_json TEXT,
-    FOREIGN KEY(session_id) REFERENCES research_sessions(session_id)
-);
-`;
+  return SQLCIPHER_DDL_SCHEMA;
 }

@@ -5,7 +5,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { RecordedFrameData, BiometricMetrics } from '../types/biometrics';
+import { RecordedFrameData } from '../types/biometrics';
 import {
   StoredResearchSession,
   JournalAnnotation,
@@ -16,6 +16,11 @@ import {
   saveSessionToDb,
 } from '../utils/sessionDb';
 import { downloadFile } from '../utils/exportUtils';
+import {
+  BIOMETRIC_METRIC_DEFINITIONS,
+  JOURNAL_OBSERVATION_TEMPLATES,
+  buildSampleTrialFrames,
+} from '../data/biometricConfig';
 import {
   ResponsiveContainer,
   LineChart,
@@ -54,91 +59,6 @@ interface BiometricJournalSectionProps {
   onNotify: (notification: { type: 'success' | 'error'; message: string }) => void;
 }
 
-interface MetricConfig {
-  key: JournalMetricKey;
-  label: string;
-  shortLabel: string;
-  color: string;
-  unit: string;
-  formatVal: (v: number) => string;
-  extract: (m: BiometricMetrics) => number;
-}
-
-const JOURNAL_METRICS: MetricConfig[] = [
-  {
-    key: 'frustration',
-    label: 'Frustration Index',
-    shortLabel: 'Frustration',
-    color: '#f43f5e',
-    unit: '',
-    formatVal: v => `${(v * 100).toFixed(1)}%`,
-    extract: m => Number((m.frustration ?? 0).toFixed(3)),
-  },
-  {
-    key: 'valence',
-    label: 'Affective Valence',
-    shortLabel: 'Valence',
-    color: '#06b6d4',
-    unit: '',
-    formatVal: v => (v >= 0 ? `+${v.toFixed(3)}` : v.toFixed(3)),
-    extract: m => Number((m.valence ?? 0).toFixed(3)),
-  },
-  {
-    key: 'engagement',
-    label: 'Cognitive Engagement',
-    shortLabel: 'Engagement',
-    color: '#a855f7',
-    unit: '',
-    formatVal: v => `${(v * 100).toFixed(1)}%`,
-    extract: m => Number((m.engagement ?? 0).toFixed(3)),
-  },
-  {
-    key: 'confusion',
-    label: 'Confusion Index',
-    shortLabel: 'Confusion',
-    color: '#f59e0b',
-    unit: '',
-    formatVal: v => `${(v * 100).toFixed(1)}%`,
-    extract: m => Number((m.confusion ?? 0).toFixed(3)),
-  },
-  {
-    key: 'earAverage',
-    label: 'Eye Aspect Ratio (EAR)',
-    shortLabel: 'EAR',
-    color: '#10b981',
-    unit: '',
-    formatVal: v => v.toFixed(3),
-    extract: m => Number((m.earAverage ?? 0).toFixed(3)),
-  },
-  {
-    key: 'mar',
-    label: 'Mouth Aspect Ratio (MAR)',
-    shortLabel: 'MAR',
-    color: '#38bdf8',
-    unit: '',
-    formatVal: v => v.toFixed(3),
-    extract: m => Number((m.mar ?? 0).toFixed(3)),
-  },
-  {
-    key: 'au04',
-    label: 'FACS AU04 (Brow Lowerer)',
-    shortLabel: 'AU04',
-    color: '#fb7185',
-    unit: '',
-    formatVal: v => v.toFixed(3),
-    extract: m => Number((m.actionUnits?.AU04_BrowLowerer ?? 0).toFixed(3)),
-  },
-  {
-    key: 'au12',
-    label: 'FACS AU12 (Lip Corner Puller)',
-    shortLabel: 'AU12',
-    color: '#4ade80',
-    unit: '',
-    formatVal: v => v.toFixed(3),
-    extract: m => Number((m.actionUnits?.AU12_LipCornerPuller ?? 0).toFixed(3)),
-  },
-];
-
 interface DetectedSpike {
   id: string;
   frameIndex: number;
@@ -151,110 +71,6 @@ interface DetectedSpike {
   formattedValue: string;
   spikeType: 'peak' | 'drop' | 'threshold';
   magnitudeLabel: string;
-}
-
-const OBSERVATION_TEMPLATES = [
-  'Task difficulty increased; visible brow furrow',
-  'Temporary cognitive overload / hesitation',
-  'Sustained attention peak during stimulus',
-  'Micro-blink fatigue or ocular dip observed',
-  'Verbal response / reading mouth movement',
-  'Recovery smile after completing task item',
-];
-
-function buildSampleSessionFrames(): RecordedFrameData[] {
-  const baseTime = Date.now() - 18000;
-  const totalFrames = 60;
-  const frames: RecordedFrameData[] = [];
-
-  for (let i = 0; i < totalFrames; i++) {
-    const t = baseTime + i * 300;
-    let valence = 0.15 + Math.sin(i * 0.15) * 0.08;
-    let engagement = 0.72 + Math.cos(i * 0.12) * 0.06;
-    let frustration = 0.12;
-    let confusion = 0.14;
-    let ear = 0.285 + Math.sin(i * 0.3) * 0.01;
-    let mar = 0.12;
-    let au04 = 0.08;
-    let au12 = 0.15;
-    let emotion: BiometricMetrics['dominantEmotion'] = 'Focused';
-
-    // Spike 1: Frames 14-18 -> Frustration & AU04 peak (cognitive stressor)
-    if (i >= 13 && i <= 19) {
-      const intensity = 1 - Math.abs(i - 16) / 4;
-      frustration = 0.25 + intensity * 0.58;
-      au04 = 0.2 + intensity * 0.65;
-      valence = -0.15 - intensity * 0.55;
-      confusion = 0.3 + intensity * 0.35;
-      emotion = 'Frustrated';
-    }
-
-    // Spike 2: Frames 29-33 -> Blink fatigue / EAR drop
-    if (i >= 29 && i <= 33) {
-      const dip = 1 - Math.abs(i - 31) / 3;
-      ear = 0.28 - dip * 0.13;
-      engagement = 0.68 - dip * 0.32;
-      emotion = 'Neutral';
-    }
-
-    // Spike 3: Frames 44-50 -> Positive relief / AU12 Smile & MAR speech burst
-    if (i >= 44 && i <= 50) {
-      const joy = 1 - Math.abs(i - 47) / 4;
-      valence = 0.2 + joy * 0.68;
-      au12 = 0.2 + joy * 0.72;
-      mar = 0.15 + joy * 0.32;
-      engagement = 0.78 + joy * 0.18;
-      emotion = 'Happy';
-    }
-
-    frames.push({
-      frameId: i + 1,
-      timestamp: t,
-      timestampIso: new Date(t).toISOString(),
-      metrics: {
-        timestamp: t,
-        fps: 30,
-        latencyMs: 11,
-        earLeft: ear,
-        earRight: ear,
-        earAverage: Number(ear.toFixed(3)),
-        mar: Number(mar.toFixed(3)),
-        browDistanceRatio: 0.14,
-        isBlinking: ear < 0.20,
-        blinkCount: i > 31 ? 2 : 1,
-        blinkFrequencyBpm: 14,
-        actionUnits: {
-          AU01_InnerBrowRaiser: 0.12,
-          AU02_OuterBrowRaiser: 0.10,
-          AU04_BrowLowerer: Number(au04.toFixed(3)),
-          AU06_CheekRaiser: Number((au12 * 0.7).toFixed(3)),
-          AU09_NoseWrinkler: 0.05,
-          AU12_LipCornerPuller: Number(au12.toFixed(3)),
-          AU15_LipCornerDepressor: Number((frustration * 0.4).toFixed(3)),
-          AU25_LipsPart: Number((mar * 0.8).toFixed(3)),
-          AU26_JawDrop: Number((mar * 0.5).toFixed(3)),
-          AU45_Blink: ear < 0.20 ? 0.9 : 0.05,
-        },
-        dominantEmotion: emotion,
-        valence: Number(valence.toFixed(3)),
-        arousal: Number((0.35 + frustration * 0.4).toFixed(3)),
-        engagement: Number(engagement.toFixed(3)),
-        frustration: Number(frustration.toFixed(3)),
-        confusion: Number(confusion.toFixed(3)),
-        headPose: { yaw: Number((Math.sin(i * 0.2) * 5).toFixed(1)), pitch: -2, roll: 1 },
-        headJitter: 0.02,
-        movementEnergy: 0.14,
-        postureScore: 95,
-        livenessScore: 94,
-        isLiveHuman: true,
-        faceLandmarksCount: 468,
-        poseLandmarksCount: 33,
-      },
-      rawLandmarks: [],
-    });
-  }
-
-  return frames;
 }
 
 export const BiometricJournalSection: React.FC<BiometricJournalSectionProps> = ({
@@ -283,7 +99,7 @@ export const BiometricJournalSection: React.FC<BiometricJournalSectionProps> = (
   }, [savedSessions, selectedSessionId]);
 
   const activeMetricConfig = useMemo(
-    () => JOURNAL_METRICS.find(m => m.key === activeMetricKey) || JOURNAL_METRICS[0],
+    () => BIOMETRIC_METRIC_DEFINITIONS.find(m => m.key === activeMetricKey) || BIOMETRIC_METRIC_DEFINITIONS[0],
     [activeMetricKey]
   );
 
@@ -319,7 +135,7 @@ export const BiometricJournalSection: React.FC<BiometricJournalSectionProps> = (
     const baseMs = frames[0].timestamp;
     const spikes: DetectedSpike[] = [];
 
-    JOURNAL_METRICS.forEach(metricCfg => {
+    BIOMETRIC_METRIC_DEFINITIONS.forEach(metricCfg => {
       const values = frames.map(f => metricCfg.extract(f.metrics));
       const mean = values.reduce((acc, v) => acc + v, 0) / values.length;
       const variance = values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / values.length;
@@ -493,7 +309,7 @@ export const BiometricJournalSection: React.FC<BiometricJournalSectionProps> = (
   const handleGenerateSampleTrial = async () => {
     setIsGeneratingSample(true);
     try {
-      const sampleFrames = buildSampleSessionFrames();
+      const sampleFrames = buildSampleTrialFrames('stress');
       const saved = await saveSessionToDb(
         sampleFrames,
         `Cognitive Load N-Back Lab Trial #${savedSessions.length + 1}`,
@@ -686,7 +502,7 @@ export const BiometricJournalSection: React.FC<BiometricJournalSectionProps> = (
               </span>
 
               <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                {JOURNAL_METRICS.map(m => (
+                {BIOMETRIC_METRIC_DEFINITIONS.map(m => (
                   <button
                     key={m.key}
                     type="button"
@@ -939,7 +755,7 @@ export const BiometricJournalSection: React.FC<BiometricJournalSectionProps> = (
                   Quick Lab Note Templates:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {OBSERVATION_TEMPLATES.map(tpl => (
+                  {JOURNAL_OBSERVATION_TEMPLATES.map(tpl => (
                     <button
                       key={tpl}
                       type="button"

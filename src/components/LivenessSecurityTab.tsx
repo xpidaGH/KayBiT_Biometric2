@@ -5,6 +5,7 @@
 import React, { useState, useEffect } from 'react';
 import { BiometricMetrics, LivenessChallenge } from '../types/biometrics';
 import { generateBiometricHash } from '../utils/exportUtils';
+import { DEFAULT_LIVENESS_CHALLENGES } from '../data/biometricConfig';
 import { 
   ShieldCheck, 
   ShieldAlert, 
@@ -23,11 +24,7 @@ interface LivenessSecurityTabProps {
 }
 
 export const LivenessSecurityTab: React.FC<LivenessSecurityTabProps> = ({ metrics }) => {
-  const [challenges, setChallenges] = useState<LivenessChallenge[]>([
-    { id: '1', type: 'blink', description: 'Blink eyes clearly twice', targetValue: 2, progress: 0, isCompleted: false },
-    { id: '2', type: 'head_right', description: 'Turn head slowly to the right (>20° Yaw)', targetValue: 20, progress: 0, isCompleted: false },
-    { id: '3', type: 'smile', description: 'Smile broadly to confirm vitality', targetValue: 0.4, progress: 0, isCompleted: false },
-  ]);
+  const [challenges, setChallenges] = useState<LivenessChallenge[]>(DEFAULT_LIVENESS_CHALLENGES);
 
   const [isEnrolled, setIsEnrolled] = useState<boolean>(false);
   const [enrolledHash, setEnrolledHash] = useState<string>('');

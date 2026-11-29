@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { HardwareSettings, CriticalThresholds } from '../types/biometrics';
 import { triggerAudioAlarm, THRESHOLD_PRESETS } from '../utils/thresholdUtils';
+import { DEFAULT_CRITICAL_THRESHOLDS } from '../data/biometricConfig';
 import { 
   Sliders, 
   Bell, 
@@ -27,21 +28,10 @@ interface PerformanceBarProps {
   setSettings: React.Dispatch<React.SetStateAction<HardwareSettings>>;
 }
 
-const defaultThresholds: CriticalThresholds = {
-  enabled: true,
-  soundAlarm: true,
-  visualBanner: true,
-  earMin: 0.20,
-  earMax: 0.38,
-  marMax: 0.40,
-  frustrationMax: 0.65,
-  yawMaxDeg: 25,
-};
-
 export const PerformanceBar: React.FC<PerformanceBarProps> = ({ settings, setSettings }) => {
   const [showThresholdPanel, setShowThresholdPanel] = useState<boolean>(true);
 
-  const thresholds = settings.thresholds || defaultThresholds;
+  const thresholds = settings.thresholds || DEFAULT_CRITICAL_THRESHOLDS;
 
   const updateSetting = <K extends keyof HardwareSettings>(key: K, value: HardwareSettings[K]) => {
     setSettings(prev => ({ ...prev, [key]: value }));
