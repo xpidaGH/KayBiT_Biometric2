@@ -4,6 +4,32 @@
 
 import { RecordedFrameData } from '../types/biometrics';
 
+export type JournalMetricKey =
+  | 'valence'
+  | 'engagement'
+  | 'frustration'
+  | 'confusion'
+  | 'earAverage'
+  | 'mar'
+  | 'au04'
+  | 'au12';
+
+export interface JournalAnnotation {
+  id: string;
+  sessionId: string;
+  frameId: number;
+  relativeTimeSec: number;
+  timestampIso: string;
+  metricKey: JournalMetricKey;
+  metricLabel: string;
+  metricValue: number;
+  spikeType: 'peak' | 'drop' | 'threshold' | 'manual';
+  spikeMagnitude?: string;
+  note: string;
+  author?: string;
+  createdAtMs: number;
+}
+
 export interface ResearchSessionMetadata {
   experimentName?: string;
   researcherNotes?: string;
@@ -33,6 +59,7 @@ export interface StoredResearchSession {
     dominantEmotion: string;
   };
   frames: RecordedFrameData[];
+  annotations?: JournalAnnotation[];
 }
 
 const DB_NAME = 'KayBiT_ClinicalResearchSessionsDB';
@@ -129,7 +156,8 @@ export async function saveSessionToDb(
       avgMar: Number((totalMar / count).toFixed(3)),
       dominantEmotion,
     },
-    frames
+    frames,
+    annotations: [],
   };
 
   return new Promise((resolve, reject) => {
@@ -171,6 +199,130 @@ export async function updateSessionMetadataInDb(
         researcherName: updatedFields.researcherName ?? existing.researcherName,
         subjectId: updatedFields.subjectId ?? existing.subjectId,
         tags: updatedFields.tags ?? existing.tags,
+        annotations: existing.annotations ?? [],
+      };
+
+      const putReq = store.put(updated);
+      putReq.onsuccess = () => resolve(updated);
+      putReq.onerror = () => reject(putReq.error);
+    };
+
+    getReq.onerror = () => reject(getReq.error);
+  });
+}
+
+/**
+ * Adds a time-stamped Biometric Journal annotation to a saved session in IndexedDB
+ */
+export async function addJournalAnnotationToDb(
+  sessionId: string,
+  annotationInput: Omit<JournalAnnotation, 'id' | 'sessionId' | 'createdAtMs'>
+): Promise<StoredResearchSession> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(sessionId);
+
+    getReq.onsuccess = () => {
+      const existing: StoredResearchSession | undefined = getReq.result;
+      if (!existing) {
+        reject(new Error(`Session with ID ${sessionId} not found.`));
+        return;
+      }
+
+      const now = Date.now();
+      const newAnnotation: JournalAnnotation = {
+        ...annotationInput,
+        id: `ann_${now}_${Math.random().toString(36).substring(2, 7)}`,
+        sessionId,
+        createdAtMs: now,
+      };
+
+      const updatedAnnotations = [...(existing.annotations || []), newAnnotation].sort(
+        (a, b) => a.frameId - b.frameId || a.createdAtMs - b.createdAtMs
+      );
+
+      const updated: StoredResearchSession = {
+        ...existing,
+        annotations: updatedAnnotations,
+      };
+
+      const putReq = store.put(updated);
+      putReq.onsuccess = () => resolve(updated);
+      putReq.onerror = () => reject(putReq.error);
+    };
+
+    getReq.onerror = () => reject(getReq.error);
+  });
+}
+
+/**
+ * Updates the observation note of an existing Biometric Journal annotation in IndexedDB
+ */
+export async function updateJournalAnnotationInDb(
+  sessionId: string,
+  annotationId: string,
+  updatedNote: string
+): Promise<StoredResearchSession> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(sessionId);
+
+    getReq.onsuccess = () => {
+      const existing: StoredResearchSession | undefined = getReq.result;
+      if (!existing) {
+        reject(new Error(`Session with ID ${sessionId} not found.`));
+        return;
+      }
+
+      const updatedAnnotations = (existing.annotations || []).map(ann =>
+        ann.id === annotationId ? { ...ann, note: updatedNote } : ann
+      );
+
+      const updated: StoredResearchSession = {
+        ...existing,
+        annotations: updatedAnnotations,
+      };
+
+      const putReq = store.put(updated);
+      putReq.onsuccess = () => resolve(updated);
+      putReq.onerror = () => reject(putReq.error);
+    };
+
+    getReq.onerror = () => reject(getReq.error);
+  });
+}
+
+/**
+ * Deletes a Biometric Journal annotation from a saved session in IndexedDB
+ */
+export async function deleteJournalAnnotationFromDb(
+  sessionId: string,
+  annotationId: string
+): Promise<StoredResearchSession> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(sessionId);
+
+    getReq.onsuccess = () => {
+      const existing: StoredResearchSession | undefined = getReq.result;
+      if (!existing) {
+        reject(new Error(`Session with ID ${sessionId} not found.`));
+        return;
+      }
+
+      const updatedAnnotations = (existing.annotations || []).filter(
+        ann => ann.id !== annotationId
+      );
+
+      const updated: StoredResearchSession = {
+        ...existing,
+        annotations: updatedAnnotations,
       };
 
       const putReq = store.put(updated);

@@ -20,6 +20,7 @@ import {
   updateSessionMetadataInDb,
   StoredResearchSession
 } from '../utils/sessionDb';
+import { BiometricJournalSection } from './BiometricJournalSection';
 import { 
   ResponsiveContainer, 
   LineChart, 
@@ -76,7 +77,8 @@ import {
   ArrowRightLeft,
   Columns,
   Scale,
-  BarChart2
+  BarChart2,
+  BookOpen
 } from 'lucide-react';
 
 interface ClinicalResearchTabProps {
@@ -108,6 +110,15 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
   const [activeInspectedSession, setActiveInspectedSession] = useState<StoredResearchSession | null>(null);
   const [dbNotification, setDbNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [journalSessionId, setJournalSessionId] = useState<string>('');
+
+  const handleOpenJournalForSession = (sessionId: string) => {
+    setJournalSessionId(sessionId);
+    const el = document.getElementById('biometric-journal-section');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   // Save Modal Custom Metadata Inputs
   const [experimentNameInput, setExperimentNameInput] = useState<string>('');
@@ -1274,7 +1285,16 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
                   </div>
 
                   {/* Right Action Buttons */}
-                  <div className="flex items-center space-x-2 self-end md:self-center shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 self-end md:self-center shrink-0">
+                    <button
+                      onClick={() => handleOpenJournalForSession(session.id)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-950/80 hover:bg-amber-900 border border-amber-800 text-amber-200 transition-all flex items-center space-x-1 cursor-pointer"
+                      title="Open Biometric Journal to annotate biometric spikes for this session"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Journal ({(session.annotations || []).length})</span>
+                    </button>
+
                     {savedSessions.length >= 2 && (
                       <button
                         onClick={() => handleOpenCompareModal(session.id)}
@@ -1338,6 +1358,18 @@ export const ClinicalResearchTab: React.FC<ClinicalResearchTabProps> = ({ metric
           </div>
         )}
       </div>
+
+      {/* Biometric Journal: Time-Stamped Spike Annotations Persisted in IndexedDB */}
+      <BiometricJournalSection
+        savedSessions={savedSessions}
+        selectedSessionId={journalSessionId}
+        onSelectSessionId={setJournalSessionId}
+        onSessionsChanged={loadSavedSessions}
+        onNotify={(notif) => {
+          setDbNotification(notif);
+          setTimeout(() => setDbNotification(null), 4000);
+        }}
+      />
 
       {/* Real-Time Telemetry Stream Chart (Last 60 Seconds: Valence & Engagement) */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
